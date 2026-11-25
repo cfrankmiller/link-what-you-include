@@ -16,7 +16,7 @@ struct Include_cmp
 {
   bool operator()(const Include& lhs, const Include& rhs) const
   {
-    return lhs.path < rhs.path;
+    return lhs.directory / lhs.path < rhs.directory / rhs.path;
   }
 };
 using Include_set = std::set<Include, Include_cmp>;
