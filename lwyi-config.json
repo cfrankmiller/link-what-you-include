@@ -4,14 +4,7 @@
       "ignore": true
     },
     "Catch2::Catch2WithMain": {
-      "interface_include_prefixes": [
-        "catch2"
-      ]
-    },
-    "simdjson::simdjson": {
-      "interface_include_prefixes": [
-        "simdjson"
-      ]
+      "ignore": true
     },
     "simdjson::simdjson_static": {
       "ignore": true

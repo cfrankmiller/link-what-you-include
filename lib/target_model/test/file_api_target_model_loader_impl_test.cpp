@@ -196,9 +196,9 @@ TEST_CASE("target_model: file_api_target_model_loader_impl can load a valid code
   CHECK(libinterface.imported);
   CHECK(libinterface.interface_include_directories ==
         std::unordered_set<std::filesystem::path>{"/third-party/include"});
-  CHECK(target_model.map_header_to_targets("/some/source/include/libb/detail.h") ==
-        std::vector<target_model::Target>{{"liba"}, {"libb"}});
-  CHECK(target_model.map_header_to_targets("/third-party/include/library.h") ==
+  CHECK(target_model.map_header_to_targets("/some/source/include/libb", "detail.h") ==
+        std::vector<target_model::Target>{{"libb"}});
+  CHECK(target_model.map_header_to_targets("/third-party/include", "library.h") ==
         std::vector<target_model::Target>{{"libinterface"}});
 }
 

@@ -40,6 +40,7 @@ Target_model::Target_model(std::map<Target, Target_data> target_to_target_data)
     }
   }
   std::ranges::sort(header_to_index_);
+  std::ranges::sort(directory_to_index_);
 }
 
 std::optional<std::reference_wrapper<const Target_data>> Target_model::get_target_data(
@@ -53,47 +54,71 @@ std::optional<std::reference_wrapper<const Target_data>> Target_model::get_targe
   return {};
 }
 
-std::vector<Target> Target_model::map_header_to_targets(const std::filesystem::path& header) const
+std::vector<Target> Target_model::map_header_to_targets(const std::filesystem::path& directory,
+                                                        const std::filesystem::path& path) const
 {
   std::vector<Target> result;
-  auto rng = std::ranges::equal_range(header_to_index_,
-                                      std::make_pair(header, 0),
-                                      [](const auto& lhs, const auto& rhs)
-                                      {
-                                        return lhs.first < rhs.first;
-                                      });
-  if (!rng.empty())
+
+  // First: Look for targets with a matching interface header
+  const auto header = directory / path;
+  auto header_rng = std::ranges::equal_range(header_to_index_,
+                                             std::make_pair(header, 0),
+                                             [](const auto& lhs, const auto& rhs)
+                                             {
+                                               return lhs.first < rhs.first;
+                                             });
+  for (const auto& e : header_rng)
   {
-    for (const auto& e : rng)
-    {
-      result.push_back(target_to_target_data_.keys()[e.second]);
-    }
+    result.push_back(target_to_target_data_.keys()[e.second]);
+  }
+  if (!result.empty())
+  {
     return result;
   }
 
-  for (const auto& [directory, index] : directory_to_index_)
+  // Second: Look for targets with a matching interface include directory + interface include prefix
+  //         Ignoring targets with explicit interface headers
+  auto directory_rng = std::ranges::equal_range(directory_to_index_,
+                                                std::make_pair(directory, 0),
+                                                [](const auto& lhs, const auto& rhs)
+                                                {
+                                                  return lhs.first < rhs.first;
+                                                });
+  for (const auto& e : directory_rng)
   {
+    const auto index = e.second;
     const auto& target_data = target_to_target_data_.values()[index];
-
-    if (target_data.interface_include_prefixes.empty())
+    if (!target_data.interface_headers.empty())
     {
-      if (util::is_in_directory(directory, header))
+      continue;
+    }
+    for (const auto& prefix : target_data.interface_include_prefixes)
+    {
+      const auto prefixed_dir = std::filesystem::path{directory} /
+                                std::filesystem::path{prefix};
+      if (util::is_in_directory(prefixed_dir, header))
       {
         result.push_back(target_to_target_data_.keys()[index]);
       }
     }
-    else
+  }
+  if (!result.empty())
+  {
+    return result;
+  }
+
+  // Third: Look for targets with a matching interface include directory
+  //        Ignoring targets with explicit interface headers or an interface include prefix
+  for (const auto& e : directory_rng)
+  {
+    const auto index = e.second;
+    const auto& target_data = target_to_target_data_.values()[index];
+    if (!target_data.interface_headers.empty() ||
+        !target_data.interface_include_prefixes.empty())
     {
-      for (const auto& prefix : target_data.interface_include_prefixes)
-      {
-        const auto prefixed_dir = std::filesystem::path{directory} /
-                                  std::filesystem::path{prefix};
-        if (util::is_in_directory(prefixed_dir, header))
-        {
-          result.push_back(target_to_target_data_.keys()[index]);
-        }
-      }
+      continue;
     }
+    result.push_back(target_to_target_data_.keys()[index]);
   }
 
   return result;

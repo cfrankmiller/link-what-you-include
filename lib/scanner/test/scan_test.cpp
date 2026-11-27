@@ -1069,7 +1069,7 @@ TEST_CASE("scanner: scan treats files included on the command line as a private 
   //   includes:           a.hpp, c.hpp
   scanner::Include_sets expected{
     .interface_includes = {{cwd, "c.hpp", {{cwd / "interface.hpp", 2}}}},
-    .includes = {{cwd, "a.hpp", {{"", 1}}},
+    .includes = {{"", cwd / "a.hpp", {{"", 1}}},
                  {cwd, "c.hpp", {{cwd / "private.cpp", 2}, {cwd / "interface.hpp", 2}}},
                  {cwd, "d.hpp", {{cwd / "private.cpp", 3}}}}};
 
@@ -1286,9 +1286,9 @@ TEST_CASE("scanner: scan sees all files included on the command line", "[scanner
   //   interface includes:
   //   includes:           a.hpp, c.hpp, e.hpp, g.hpp
   scanner::Include_sets expected{.interface_includes = {},
-                                 .includes = {{cwd, "a.hpp", {{"", 1}}},
-                                              {cwd, "c.hpp", {{"", 2}}},
-                                              {cwd, "e.hpp", {{"", 3}}},
+                                 .includes = {{"", cwd / "a.hpp", {{"", 1}}},
+                                              {"", cwd / "c.hpp", {{"", 2}}},
+                                              {"", cwd / "e.hpp", {{"", 3}}},
                                               {cwd, "g.hpp", {{cwd / "private.cpp", 2}}}}};
 
   clang::tooling::dependencies::DependencyScanningFilesystemSharedCache dep_cache;
