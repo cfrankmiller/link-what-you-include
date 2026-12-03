@@ -107,8 +107,7 @@ class PPRecorder : public clang::PPCallbacks
   std::stack<Frame> stack_;
   std::map<std::filesystem::path, Include_set> header_include_sets_;
 
-  void try_add_dependency_(const std::filesystem::path& include,
-                           Context include_context)
+  void try_add_dependency_(const std::filesystem::path& include, Context include_context)
   {
     if (is_external(include_context))
     {
@@ -127,7 +126,8 @@ class PPRecorder : public clang::PPCallbacks
         }
       }
 
-      if (auto it = header_include_sets_.find(location.source); it != header_include_sets_.end())
+      if (auto it = header_include_sets_.find(location.source);
+          it != header_include_sets_.end())
       {
         std::vector<Source_line> include_chain;
         include_chain.emplace_back(frame.location);
