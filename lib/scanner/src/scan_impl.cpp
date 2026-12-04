@@ -8,6 +8,8 @@
 #include <src/compile_command.hpp>
 #include <src/include_sets.hpp>
 #include <target_model/target_data.hpp>
+#include <util/byte_hasher.hpp>
+#include <util/hash.hpp>
 
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/DiagnosticOptions.h>
@@ -100,13 +102,22 @@ std::string to_string(const std::filesystem::path& source)
   return std::format("{}", source.empty() ? "<built-in>" : source.string());
 }
 
+struct Internal_data
+{
+  Include_sets include_sets;
+  std::vector<std::filesystem::path> transitive_includes;
+  util::Byte_hasher transitive_include_hasher;
+};
+
 class PPRecorder : public clang::PPCallbacks
 {
   const clang::Preprocessor& preprocessor_;
-  Include_data& include_data_;
+  Internal_data& internal_data_;
   const target_model::Target_data& target_data_;
   std::stack<Frame> stack_;
+  std::filesystem::path main_source_file_;
   std::map<std::filesystem::path, Include_set> header_include_sets_;
+  std::set<std::filesystem::path> transitive_include_set_;
 
   std::filesystem::path last_include_dir_;
   std::filesystem::path last_include_path_;
@@ -124,7 +135,7 @@ class PPRecorder : public clang::PPCallbacks
 
       if (context == Context::interface_file)
       {
-        if (include_data_.include_sets.interface_includes
+        if (internal_data_.include_sets.interface_includes
               .emplace(directory, path, std::vector<Source_line>{frame.location})
               .second)
         {
@@ -188,7 +199,7 @@ class PPRecorder : public clang::PPCallbacks
       to_it->second.emplace(include.directory, include.path, include_chain);
 
       if (to_context == Context::interface_file &&
-          include_data_.include_sets.interface_includes
+          internal_data_.include_sets.interface_includes
             .emplace(include.directory, include.path, include_chain)
             .second)
       {
@@ -201,12 +212,24 @@ class PPRecorder : public clang::PPCallbacks
 
 public:
   PPRecorder(const clang::Preprocessor& preprocessor,
-             Include_data& include_data,
+             Internal_data& internal_data,
              const target_model::Target_data& target_data)
   : preprocessor_(preprocessor),
-    include_data_(include_data),
+    internal_data_(internal_data),
     target_data_(target_data)
   {
+    const auto main_fid = preprocessor_.getSourceManager().getMainFileID();
+    if (auto main_file_entry_ref =
+          preprocessor_.getSourceManager().getFileEntryRefForID(main_fid);
+        main_file_entry_ref.has_value())
+    {
+      main_source_file_ = to_normal_path(main_file_entry_ref->getNameAsRequested().str());
+    }
+    else
+    {
+      // TODO
+      assert(!"is this code path possible?");
+    }
   }
 
   ~PPRecorder() override = default;
@@ -256,6 +279,25 @@ public:
                      to_string(context),
                      to_string(current_source_file),
                      fid.getHashValue());
+
+      if (!in_main && !current_source_file.empty() && !in_system)
+      {
+        auto relative_path =
+          current_source_file.lexically_relative(main_source_file_.parent_path());
+        if (transitive_include_set_.insert(relative_path).second)
+        {
+          internal_data_.transitive_includes.push_back(relative_path);
+          std::optional<llvm::MemoryBufferRef> buffRef =
+            preprocessor_.getSourceManager().getBufferOrNone(fid);
+          assert(buffRef.has_value());
+
+          // Note: we are intentionally hashing hash values so we can cache file hashes when doing lookups. There should
+          // be sufficient collision prevention because we are using a 128-bit hash.
+          const auto file_hash = util::hash(
+            std::string_view(buffRef->getBufferStart(), buffRef->getBufferSize()));
+          internal_data_.transitive_include_hasher(file_hash);
+        }
+      }
 
       if (!is_external(context))
       {
@@ -349,33 +391,27 @@ public:
 
   void EndOfMainFile() override
   {
-    const auto main_fid = preprocessor_.getSourceManager().getMainFileID();
-    if (auto main_file_entry_ref =
-          preprocessor_.getSourceManager().getFileEntryRefForID(main_fid);
-        main_file_entry_ref.has_value())
+    if (auto it = header_include_sets_.find(main_source_file_);
+        it != header_include_sets_.end())
     {
-      auto main_file = to_normal_path(main_file_entry_ref->getNameAsRequested().str());
-      if (auto it = header_include_sets_.find(main_file); it != header_include_sets_.end())
-      {
-        message::debug("Private dependency propagation from {}", to_string(main_file));
-        include_data_.include_sets.includes.swap(it->second);
-      }
+      message::debug("Private dependency propagation from {}", main_source_file_.string());
+      internal_data_.include_sets.includes.swap(it->second);
     }
   }
 };
 
 class Action : public clang::PreprocessOnlyAction
 {
-  Include_data& include_data_;
+  Internal_data& internal_data_;
   const target_model::Target_data& target_data_;
 
   llvm::IntrusiveRefCntPtr<clang::tooling::dependencies::DependencyScanningWorkerFilesystem> dep_fs_;
 
 public:
-  Action(Include_data& include_data,
+  Action(Internal_data& internal_data,
          const target_model::Target_data& target_data,
          llvm::IntrusiveRefCntPtr<clang::tooling::dependencies::DependencyScanningWorkerFilesystem> dep_fs)
-  : include_data_(include_data),
+  : internal_data_(internal_data),
     target_data_(target_data),
     dep_fs_(std::move(dep_fs))
   {
@@ -403,7 +439,7 @@ private:
 
     auto& preprocessor = compiler_instance.getPreprocessor();
     preprocessor.addPPCallbacks(
-      std::make_unique<PPRecorder>(preprocessor, include_data_, target_data_));
+      std::make_unique<PPRecorder>(preprocessor, internal_data_, target_data_));
 
     PreprocessOnlyAction::ExecuteAction();
   }
@@ -412,11 +448,11 @@ private:
 class Action_factory : public clang::tooling::FrontendActionFactory
 {
 public:
-  Action_factory(Include_data& include_data,
+  Action_factory(Internal_data& internal_data,
                  const target_model::Target_data& target_data,
                  llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> file_system,
                  clang::tooling::dependencies::DependencyScanningFilesystemSharedCache& dep_cache)
-  : include_data_(include_data),
+  : internal_data_(internal_data),
     target_data_(target_data),
     file_system_(std::move(file_system)),
     dep_cache_(dep_cache)
@@ -435,11 +471,11 @@ public:
       llvm::IntrusiveRefCntPtr<clang::tooling::dependencies::DependencyScanningWorkerFilesystem>{
         new clang::tooling::dependencies::DependencyScanningWorkerFilesystem(dep_cache_,
                                                                              file_system_)};
-    return std::make_unique<Action>(include_data_, target_data_, std::move(dep_fs));
+    return std::make_unique<Action>(internal_data_, target_data_, std::move(dep_fs));
   }
 
 private:
-  Include_data& include_data_;
+  Internal_data& internal_data_;
   const target_model::Target_data& target_data_;
   llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> file_system_;
   clang::tooling::dependencies::DependencyScanningFilesystemSharedCache& dep_cache_;
@@ -457,8 +493,8 @@ std::expected<Include_data, std::string> scan_impl(
     return std::unexpected(std::format("Cannot chdir into {}", compile_command.cwd.string()));
   }
 
-  Include_data include_data;
-  Action_factory action_factory(include_data, target_data, file_system, dep_cache);
+  Internal_data internal_data;
+  Action_factory action_factory(internal_data, target_data, file_system, dep_cache);
   auto file_manager = llvm::IntrusiveRefCntPtr<clang::FileManager>{
     new clang::FileManager(clang::FileSystemOptions(), file_system)};
   auto pch_container_ops = std::make_shared<clang::PCHContainerOperations>();
@@ -473,6 +509,9 @@ std::expected<Include_data, std::string> scan_impl(
       std::format("Error while processing {}.\n", compile_command.source.string()));
   }
 
-  return include_data;
+  return Include_data{.include_sets = std::move(internal_data.include_sets),
+                      .transitive_includes = std::move(internal_data.transitive_includes),
+                      .transitive_includes_hash =
+                        internal_data.transitive_include_hasher.digest()};
 }
 } // namespace scanner
