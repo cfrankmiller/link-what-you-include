@@ -65,7 +65,7 @@ std::vector<Target> Target_model::map_header_to_targets(const std::filesystem::p
 {
   std::vector<Target> result;
 
-  // First: Look for targets with a matching interface header
+  // Look for targets with a matching interface header
   const auto header = directory / path;
   auto header_rng = std::ranges::equal_range(header_to_index_,
                                              std::make_pair(header, 0),
@@ -82,8 +82,40 @@ std::vector<Target> Target_model::map_header_to_targets(const std::filesystem::p
     return result;
   }
 
-  // Second: Look for targets with a matching interface include directory + interface include prefix
-  //         Note: targets with explicit interface headers are ignored
+  if (path.is_absolute())
+  {
+    // Look for targets where the absolute path is in an interface include directory + interface include prefix
+    for (const auto& [iface_dir, index] : directory_to_index_)
+    {
+      const auto& target_data = target_to_target_data_.values()[index];
+      for (const auto& prefix : target_data.interface_include_prefixes)
+      {
+        const auto prefixed_dir = iface_dir / prefix;
+        if (util::is_in_directory(prefixed_dir, path))
+        {
+          result.push_back(target_to_target_data_.keys()[index]);
+        }
+      }
+    }
+    if (!result.empty())
+    {
+      return result;
+    }
+
+    // Look for targets without any interface include prefixes, where the absolute path is in an interface include
+    // directory
+    for (const auto& [iface_dir, index] : directory_to_index_)
+    {
+      const auto& target_data = target_to_target_data_.values()[index];
+      if (target_data.interface_include_prefixes.empty() && util::is_in_directory(iface_dir, path))
+      {
+        result.push_back(target_to_target_data_.keys()[index]);
+      }
+    }
+    return result;
+  }
+
+  // Look for targets with a matching interface include directory + interface include prefix
   auto directory_rng = std::ranges::equal_range(directory_to_index_,
                                                 std::make_pair(directory, 0),
                                                 [](const auto& lhs, const auto& rhs)
@@ -108,12 +140,15 @@ std::vector<Target> Target_model::map_header_to_targets(const std::filesystem::p
     return result;
   }
 
-  // Third: Look for targets with a matching interface include directory
-  //        Note: targets with explicit interface headers are ignored
+  // Look for targets with a matching interface include directory, ignoring targets that have an include prefix
   for (const auto& e : directory_rng)
   {
     const auto index = e.second;
-    result.push_back(target_to_target_data_.keys()[index]);
+    const auto& target_data = target_to_target_data_.values()[index];
+    if (target_data.interface_include_prefixes.empty())
+    {
+      result.push_back(target_to_target_data_.keys()[index]);
+    }
   }
 
   return result;

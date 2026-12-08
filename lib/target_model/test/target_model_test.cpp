@@ -50,8 +50,8 @@ TEST_CASE("target_model: map_header_to_targets", "[target_model]")
   result = model.map_header_to_targets("/some/include/subdirectory", "thing.hpp");
   CHECK(result.empty());
 
-  // But, all other headers in /some/include will be mapped to libb, libc, and libd
-  const std::vector<target_model::Target> expected{{"libb"}, {"libc"}, {"libd"}};
+  // But, all other headers in /some/include will be mapped to libc and libd
+  const std::vector<target_model::Target> expected{{"libc"}, {"libd"}};
 
   result = model.map_header_to_targets("/some/include", "c.hpp");
   CHECK(result == expected);
