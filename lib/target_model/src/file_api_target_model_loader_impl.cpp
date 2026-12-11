@@ -301,12 +301,10 @@ class Target_data_builder
 public:
   Target_data_builder(Codemodel_version version,
                       std::filesystem::path source_root,
-                      std::map<std::string, std::string> id_to_name,
-                      std::set<std::filesystem::path> implicit_include_directories)
+                      std::map<std::string, std::string> id_to_name)
   : version_(version),
     source_root_(std::move(source_root)),
-    id_to_name_(std::move(id_to_name)),
-    implicit_include_directories_(std::move(implicit_include_directories))
+    id_to_name_(std::move(id_to_name))
   {
   }
 
@@ -354,13 +352,7 @@ public:
     {
       for (const auto& include : reply.interface_includes)
       {
-        // A directory the compiler searches anyway, such as /usr/include,
-        // holds the headers of many unrelated packages.
-        auto directory = absolute(include.path);
-        if (!implicit_include_directories_.contains(directory))
-        {
-          data.interface_include_directories.insert(std::move(directory));
-        }
+        data.interface_include_directories.insert(absolute(include.path));
       }
     }
 
@@ -414,7 +406,6 @@ private:
   std::filesystem::path source_root_;
   // Dependencies refer to targets by id; lwyi names them by target name.
   std::map<std::string, std::string> id_to_name_;
-  std::set<std::filesystem::path> implicit_include_directories_;
 };
 
 // The implicit include directories of every toolchain, or none when CMake was
@@ -509,19 +500,21 @@ std::expected<std::map<Target, Target_data>, std::string> load_file_api_targets(
     id_to_name[reference.id] = reference.name;
   }
 
+  std::map<Target, Target_data> targets;
+
+  // store the implicit include directories in the nameless target
   auto implicit_include_directories = load_implicit_include_directories(reply_dir);
   if (!implicit_include_directories)
   {
     return std::unexpected(implicit_include_directories.error());
   }
+  targets[Target{}].interface_include_directories.insert_range(*implicit_include_directories);
 
   const Target_data_builder builder(
     version,
     std::filesystem::path(codemodel->paths.source).lexically_normal(),
-    std::move(id_to_name),
-    std::move(*implicit_include_directories));
+    std::move(id_to_name));
   const auto schema = target_schema();
-  std::map<Target, Target_data> targets;
   std::map<std::string, std::vector<std::filesystem::path>> verify_sources_by_base_target;
   constexpr std::string_view verify_suffix = "_verify_interface_header_sets";
 

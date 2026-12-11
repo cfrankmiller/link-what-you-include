@@ -472,7 +472,7 @@ TEST_CASE("target_model: file_api_target_model_loader_impl ignores unknown field
   }
 }
 
-TEST_CASE("target_model: file_api_target_model_loader_impl ignores the compiler's built-in "
+TEST_CASE("target_model: file_api_target_model_loader_impl loads the compiler's built-in "
           "include directories",
           "[target_model]")
 {
@@ -503,7 +503,7 @@ TEST_CASE("target_model: file_api_target_model_loader_impl ignores the compiler'
   "interfaceIncludes": [ { "path": "/usr/include" } ]
 })===");
 
-  SECTION("a built-in directory is dropped but its subdirectories are kept")
+  SECTION("built-in directories are added to the nameless target")
   {
     temp_directory.write(".cmake/api/v1/reply/toolchains-v1-1.json", R"===({
   "kind": "toolchains",
@@ -522,17 +522,26 @@ TEST_CASE("target_model: file_api_target_model_loader_impl ignores the compiler'
     }
     auto model = loader->make_target_model({});
 
-    auto data = model.get_target_data(target_model::Target{"liba"});
+    auto data = model.get_target_data(target_model::Target{});
+    REQUIRE(data.has_value());
+    const auto& builtin = data->get(); // NOLINT(bugprone-unchecked-optional-access)
+    CHECK(builtin.interface_include_directories ==
+          std::unordered_set<std::filesystem::path>{"/usr/include/c++/15", "/usr/include"});
+
+    data = model.get_target_data(target_model::Target{"liba"});
     REQUIRE(data.has_value());
     const auto& liba = data->get(); // NOLINT(bugprone-unchecked-optional-access)
     CHECK(liba.interface_include_directories ==
-          std::unordered_set<std::filesystem::path>{"/usr/include/liba"});
+          std::unordered_set<std::filesystem::path>{"/usr/include", "/usr/include/liba"});
 
-    // An imported target left with no headers or include directories is skipped.
-    CHECK_FALSE(model.get_target_data(target_model::Target{"libsystem"}).has_value());
+    data = model.get_target_data(target_model::Target{"libsystem"});
+    REQUIRE(data.has_value());
+    const auto& libsystem = data->get(); // NOLINT(bugprone-unchecked-optional-access)
+    CHECK(libsystem.interface_include_directories ==
+          std::unordered_set<std::filesystem::path>{"/usr/include"});
   }
 
-  SECTION("without a toolchains reply nothing is dropped")
+  SECTION("without a toolchains reply the nameless target is empty")
   {
     auto loader = target_model::Target_model_loader::create();
     auto result = loader->load_directory(temp_directory.path());
@@ -542,7 +551,12 @@ TEST_CASE("target_model: file_api_target_model_loader_impl ignores the compiler'
     }
     auto model = loader->make_target_model({});
 
-    auto data = model.get_target_data(target_model::Target{"liba"});
+    auto data = model.get_target_data(target_model::Target{});
+    REQUIRE(data.has_value());
+    const auto& builtin = data->get(); // NOLINT(bugprone-unchecked-optional-access)
+    CHECK(builtin.interface_include_directories.empty());
+
+    data = model.get_target_data(target_model::Target{"liba"});
     REQUIRE(data.has_value());
     const auto& liba = data->get(); // NOLINT(bugprone-unchecked-optional-access)
     CHECK(liba.interface_include_directories ==
