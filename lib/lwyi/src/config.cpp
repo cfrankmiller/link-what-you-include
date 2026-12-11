@@ -54,12 +54,24 @@ bool Target_config::may_link_without_including(const target_model::Target& dep,
 
 const Target_config& Config::get_target_config(const target_model::Target& target) const
 {
+  static const Target_config default_target_config;
+  static const Target_config builtin_target_config = []
+  {
+    Target_config config;
+    config.interface_allow_includes = true;
+    return config;
+  }();
+
+  if (target == target_model::Target{})
+  {
+    return builtin_target_config;
+  }
+
   if (const auto it = targets.find(target); it != targets.end())
   {
     return it->second;
   }
 
-  static const Target_config default_target_config;
   return default_target_config;
 }
 } // namespace lwyi
