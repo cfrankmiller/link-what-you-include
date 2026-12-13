@@ -5,6 +5,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <format>
+#include <string>
 #include <vector>
 
 namespace scanner
@@ -25,3 +27,14 @@ struct Include
   bool operator==(const Include&) const = default;
 };
 } // namespace scanner
+
+template <>
+struct std::formatter<scanner::Source_line> : std::formatter<std::string>
+{
+  template <typename FormatContext>
+  auto format(const scanner::Source_line& sl, FormatContext& ctx) const
+  {
+    return std::formatter<std::string>::format(std::format("{}:{}", sl.source.string(), sl.line),
+                                               ctx);
+  }
+};

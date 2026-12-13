@@ -9,6 +9,7 @@
 #include <src/include_sets.hpp>
 #include <src/scan_impl.hpp>
 #include <target_model/target_data.hpp>
+#include <test_helper/test_helper.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <clang/Tooling/DependencyScanning/DependencyScanningFilesystem.h>
@@ -17,43 +18,43 @@
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/VirtualFileSystem.h>
 
-#include <ostream>
+#include <format>
+#include <string>
 #include <unordered_set>
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers)
 
-namespace scanner
+template <>
+struct std::formatter<scanner::Include_sets> : std::formatter<std::string>
 {
-std::ostream& operator<<(std::ostream& os, const scanner::Source_line& sl)
-{
-  return os << sl.source.string() << ':' << sl.line;
-}
-
-std::ostream& operator<<(std::ostream& os, const scanner::Include_sets& is)
-{
-  os << "interface includes:";
-  for (const auto& interface_include : is.interface_includes)
+  template <typename FormatContext>
+  auto format(const scanner::Include_sets& is, FormatContext& ctx) const
   {
-    os << "\n  " << interface_include.path.string();
-    for (const auto& source_line : interface_include.include_chain)
+    static_cast<void>(is);
+    auto out = ctx.out();
+    out = std::format_to(out, "interface includes:");
+    for (const auto& interface_include : is.interface_includes)
     {
-      os << "\n    " << source_line;
+      out = std::format_to(out, "\n  {}", interface_include.path.string());
+      for (const auto& source_line : interface_include.include_chain)
+      {
+        out = std::format_to(out, "\n    {}", source_line);
+      }
     }
-  }
 
-  os << "\nincludes:";
-  for (const auto& include : is.includes)
-  {
-    os << "\n  " << include.path.string();
-    for (const auto& source_line : include.include_chain)
+    out = std::format_to(out, "\nincludes:");
+    for (const auto& include : is.includes)
     {
-      os << "\n    " << source_line;
+      out = std::format_to(out, "\n  {}", include.path.string());
+      for (const auto& source_line : include.include_chain)
+      {
+        out = std::format_to(out, "\n    {}", source_line);
+      }
     }
-  }
 
-  return os;
-}
-} // namespace scanner
+    return out;
+  }
+};
 
 namespace
 {
